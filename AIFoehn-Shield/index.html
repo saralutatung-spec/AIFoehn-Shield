@@ -843,17 +843,37 @@
                     </div>
 
                     <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-                        <label for="line-farm-code" class="block text-xs font-bold text-slate-700">
-                            綁定接收推播之果園代碼（免費開通測試）
-                        </label>
-                        <div class="flex flex-col sm:flex-row gap-2.5">
-                            <input 
-                                type="text" 
-                                id="line-farm-code" 
-                                value="太麻里鄉-A01示範園"
-                                placeholder="輸入果園編號，例如：太麻里-A01"
-                                class="w-full sm:flex-1 min-w-0 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:border-[#06C755] focus:outline-none focus:ring-2 focus:ring-[#06C755]/20"
-                            >
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            <div class="sm:col-span-7 space-y-1">
+                                <label for="line-farm-code" class="block text-xs font-bold text-slate-700">
+                                    監測果園名稱（顯示於警報卡片）
+                                </label>
+                                <input 
+                                    type="text" 
+                                    id="line-farm-code" 
+                                    value="太麻里鄉-A01示範園"
+                                    placeholder="輸入果園編號，例如：太麻里-A01"
+                                    class="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:border-[#06C755] focus:outline-none focus:ring-2 focus:ring-[#06C755]/20"
+                                >
+                            </div>
+                            <div class="sm:col-span-5 space-y-1">
+                                <label for="line-user-uid" class="block text-xs font-bold text-emerald-800">
+                                    👤 個人專屬綁定碼（選填）
+                                </label>
+                                <input 
+                                    type="text" 
+                                    id="line-user-uid" 
+                                    value=""
+                                    placeholder="傳「綁定」給 @413asgvo 取得"
+                                    class="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-white border border-emerald-300 rounded-xl focus:border-[#06C755] focus:outline-none focus:ring-2 focus:ring-[#06C755]/20"
+                                >
+                            </div>
+                        </div>
+                        <div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
+                            <p id="line-uid-status" class="text-[11px] text-slate-600 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0"></span>
+                                <span>未輸入綁定碼（將推播給示範主帳號；加好友傳「綁定」可領專屬碼，僅傳自己手機）</span>
+                            </p>
                             <button 
                                 type="button" 
                                 id="simulate-line-push-btn"
@@ -867,7 +887,7 @@
                         </div>
                         <p id="line-bind-feedback" class="text-xs text-slate-500 flex items-center gap-1.5">
                             <span class="w-2 h-2 rounded-full bg-[#06C755] flex-shrink-0"></span>
-                            <span>目前已連線至 LINE Messaging API 推播通道（免費版）</span>
+                            <span>目前已連線至 LINE Messaging API 個人化推播通道（只發送給綁定本人）</span>
                         </p>
                     </div>
                 </div>
@@ -2309,6 +2329,8 @@
 
             // ==================== LINE 焚風預警機器人與遠端自動化防禦互動邏輯 ====================
             const lineFarmCodeInput = document.getElementById('line-farm-code');
+            const lineUserUidInput = document.getElementById('line-user-uid');
+            const lineUidStatus = document.getElementById('line-uid-status');
             const simulateLinePushBtn = document.getElementById('simulate-line-push-btn');
             const lineCardFarmTitle = document.getElementById('line-card-farm-title');
             const lineCardMetrics = document.getElementById('line-card-metrics');
@@ -2319,15 +2341,57 @@
             const lineChatStream = document.getElementById('line-chat-stream');
             const lineBindFeedback = document.getElementById('line-bind-feedback');
 
-            const GAS_LINE_PUSH_URL = "https://script.google.com/macros/s/AKfycbypfYpix8pr7kJwuDHXKJo90EknVgzmh8bnyYy6UsQZfue61TOrXa6joUBxH_5uiBJQ/exec";
+            // 👉 部署新的「釋迦盾」Apps Script 後，請將新取得的 Web App 網址 (/exec) 貼在這裡：
+            const GAS_LINE_PUSH_URL = "https://script.google.com/macros/s/AKfycbxpPH0O1haY-bgK-zsAHUwqjtsSfYEgTrPRkypcUmagIov92mM0l00CJssEcKI2xIn5/exec";
+
+            function getActiveLineUid() {
+                if (!lineUserUidInput) return '';
+                return lineUserUidInput.value.trim().toUpperCase();
+            }
+
+            function updateLineUidStatusUI() {
+                if (!lineUidStatus) return;
+                const uid = getActiveLineUid();
+                if (uid) {
+                    lineUidStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#06C755] flex-shrink-0"></span><span class="text-emerald-800 font-bold">已綁定個人代碼 ${uid}（推播將只發給此手機，不會通知其他人）</span>`;
+                } else {
+                    lineUidStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0"></span><span>未輸入綁定碼（將推播給示範主帳號；加好友傳「綁定」可領專屬碼，僅傳自己手機）</span>`;
+                }
+            }
+
+            // 自動讀取網址參數 ?uid=F101 或 ?code=F101，並記憶於瀏覽器
+            (function initLineUidFromUrl() {
+                if (!lineUserUidInput) return;
+                const params = new URLSearchParams(window.location.search);
+                const urlUid = (params.get('uid') || params.get('code') || '').trim().toUpperCase();
+                if (urlUid) {
+                    lineUserUidInput.value = urlUid;
+                    localStorage.setItem('demeter_line_uid', urlUid);
+                } else {
+                    const savedUid = (localStorage.getItem('demeter_line_uid') || '').trim().toUpperCase();
+                    if (savedUid) lineUserUidInput.value = savedUid;
+                }
+                updateLineUidStatusUI();
+
+                lineUserUidInput.addEventListener('input', () => {
+                    const val = getActiveLineUid();
+                    if (val) {
+                        localStorage.setItem('demeter_line_uid', val);
+                    } else {
+                        localStorage.removeItem('demeter_line_uid');
+                    }
+                    updateLineUidStatusUI();
+                });
+            })();
 
             function sendRealLinePush(alertText) {
                 if (!GAS_LINE_PUSH_URL) return;
+                const uid = getActiveLineUid();
                 fetch(GAS_LINE_PUSH_URL, {
                     method: "POST",
                     mode: "no-cors",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ message: alertText })
+                    body: JSON.stringify({ message: alertText, uid: uid })
                 }).catch(err => console.log("LINE 真機推播觸發異常:", err));
             }
 
@@ -2338,6 +2402,8 @@
 
             simulateLinePushBtn.addEventListener('click', () => {
                 const farmName = lineFarmCodeInput.value.trim() || '太麻里鄉-A01示範園';
+                const uid = getActiveLineUid();
+                const targetDesc = uid ? `個人綁定碼 ${uid} 之手機` : '示範主帳號手機';
                 lineCardFarmTitle.textContent = `📍 監測站點：${farmName}`;
                 lineCardMetrics.textContent = '37.2°C / 27%（西南焚風增強）';
                 lineMsgTime.textContent = getCurrentTimeText();
@@ -2349,14 +2415,19 @@
                 lineRemoteActivateBtn.className = 'w-full py-2.5 px-3 rounded-xl bg-agri-600 hover:bg-agri-800 text-white font-bold text-xs shadow transition-colors flex items-center justify-center gap-1.5 cursor-pointer';
                 lineRemoteActivateBtn.innerHTML = '<span>💦 一鍵遠端啟動微霧降溫防禦</span>';
 
-                lineBindFeedback.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#06C755] animate-ping"></span><span class="text-emerald-700 font-medium">已同步發送真實推播至手機 LINE，並更新「${farmName}」預警卡片！</span>`;
+                lineBindFeedback.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#06C755] animate-ping"></span><span class="text-emerald-700 font-medium">已同步發送推播至「${targetDesc}」，並更新「${farmName}」預警卡片！</span>`;
             });
 
             lineRemoteActivateBtn.addEventListener('click', () => {
                 const farmName = lineFarmCodeInput.value.trim() || '太麻里鄉-A01示範園';
+                const uid = getActiveLineUid();
+                const targetDesc = uid ? `個人綁定碼 ${uid} 之手機` : '示範主帳號手機';
                 lineRemoteActivateBtn.disabled = true;
                 lineRemoteActivateBtn.className = 'w-full py-2.5 px-3 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-default';
                 lineRemoteActivateBtn.innerHTML = '<span>✅ 已遠端啟動自動化防禦系統</span>';
+
+                sendRealLinePush(`🛡️【釋迦盾 DEMETER 遠端防禦執行確認】\n📍 執行果園：${farmName}\n💦 高壓微霧噴頭：已開啟（間歇循環降溫中）\n🌬️ 迎風面防風網：已自動降下 75%\n💧 防呆水位監測：水塔水量 85% 正常（已啟用低水位斷水保護）`);
+                lineBindFeedback.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#06C755] animate-ping"></span><span class="text-emerald-700 font-medium">已將「遠端啟動微霧降溫」執行通知單獨推播至「${targetDesc}」！</span>`;
 
                 const userMsg = document.createElement('div');
                 userMsg.className = 'flex justify-end';
